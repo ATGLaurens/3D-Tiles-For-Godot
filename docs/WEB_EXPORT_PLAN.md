@@ -325,7 +325,63 @@ When a blocker is encountered, document it here with:
 - **Attempted:** What was tried to work around it
 - **Impact:** What functionality is affected
 
-*No blockers documented yet.*
+---
+
+#### Blocker 1: vcpkg has no wasm32-emscripten triplet
+
+- **What:** CMake configure fails — `Could NOT find zlib-ng (missing: zlib-ng_LIBRARIES zlib-ng_INCLUDE_DIRS)`
+- **Why:** vcpkg (used by Cesium Native via ezvcpkg) has no `wasm32-emscripten` triplet. Dependencies are resolved per-triplet; without a wasm triplet, no dependencies can be found.
+- **Attempted:**
+  - CMake configure with Emscripten toolchain file
+  - `CESIUM_DISABLE_CURL=ON`, `CESIUM_TESTS_ENABLED=OFF`, `CESIUM_USE_EZVCPKG=OFF`
+  - Checked for existing wasm/emscripten triplets in vcpkg overlay — none found
+- **Impact:** All Cesium Native dependencies (zlib-ng, sqlite3, libwebp, etc.) cannot be resolved. Build cannot proceed past CMake configure.
+- **Potential workarounds:**
+  - Create custom vcpkg triplet for `wasm32-emscripten` (significant effort)
+  - Manually build each dependency with Emscripten and bypass vcpkg
+  - Subset Cesium Native to only needed components with minimal dependencies
+
+---
+
+#### Blocker 2: JIT dependencies incompatible with WebAssembly
+
+- **What:** `blend2d` and `asmjit` are in Cesium Native's vcpkg.json dependencies
+- **Why:** Both are JIT (Just-In-Time) compilation libraries. WebAssembly is a sandboxed environment without JIT compilation support — code cannot be dynamically generated and executed at runtime.
+- **Attempted:** N/A — architectural incompatibility
+- **Impact:** blend2d (2D graphics) and asmjit (JIT backend) cannot be included in a wasm build. These are used for rasterization/rendering features.
+- **Potential workarounds:** Replace with non-JIT alternatives, or disable the features that depend on them.
+
+---
+
+#### Blocker 3: Networking dependencies (curl, openssl, cpp-httplib)
+
+- **What:** `curl`, `openssl`, and `cpp-httplib` are in vcpkg.json
+- **Why:** WebAssembly has no raw socket API. The browser provides `fetch()` via JavaScript, but libcurl and OpenSSL expect OS-level networking which doesn't exist in wasm's sandbox.
+- **Attempted:** `CESIUM_DISABLE_CURL=ON` flag exists but other networking deps remain
+- **Impact:** HTTP asset loading (tiles, imagery) would need to use Godot's HTTPClient (which bridges to browser fetch) instead of libcurl. SSL/TLS handled by browser.
+- **Potential workarounds:** Use `CESIUM_DISABLE_CURL=ON` and route all networking through Godot's HTTPClient abstraction (already partially implemented in `GodotHttpClient.h`).
+
+---
+
+#### Blocker 4: s2geometry library
+
+- **What:** `s2geometry` is in vcpkg.json
+- **Why:** S2 is a complex spherical geometry library that likely uses platform-specific APIs, SIMD instructions, and low-level optimizations incompatible with wasm.
+- **Attempted:** N/A — not yet tested
+- **Impact:** Geospatial indexing and region computations may not work. Could affect tile refinement and culling.
+- **Potential workarounds:** Replace with simpler geodesic math, or subset to only needed S2 features.
+
+---
+
+#### Blocker 5: SIMD dependencies (draco, libjpeg-turbo)
+
+- **What:** `draco` and `libjpeg-turbo` use SIMD instructions
+- **Why:** WebAssembly SIMD support exists but is limited. These libraries may have fallback paths or may fail to compile.
+- **Attempted:** N/A — not yet tested
+- **Impact:** 3D mesh compression (draco) and JPEG decoding may not work optimally.
+- **Potential workarounds:** Use non-SIMD builds, or alternative formats.
+
+---
 
 ### Open Questions
 
@@ -368,7 +424,14 @@ When a blocker is encountered, document it here with:
   - Tight Godot integration required (meshes, physics, geometry interaction)
   - Failure acceptable — document blockers clearly if infeasible
   - Binary size acceptable with server-side compression
-- [ ] **Next:** Phase 0 Step 3 — assess Cesium Native wasm compatibility (dependencies, vcpkg, CMake)
+- [x] **Phase 0 Step 3:** Assess Cesium Native wasm compatibility
+  - Cloned Cesium Native v0.52.1
+  - Analyzed vcpkg.json dependencies (28 packages)
+  - Attempted CMake configure with Emscripten toolchain
+  - **Result: 5 blockers identified** (see Blocker Documentation section)
+  - Primary blocker: no wasm32-emscripten vcpkg triplet
+  - Additional blockers: JIT deps (blend2d, asmjit), networking (curl, openssl), s2geometry, SIMD deps
+- [ ] **Next:** Evaluate workaround strategies (custom triplet, manual dep builds, or subset approach)
 
 ### Future Entries
 
