@@ -1,0 +1,13 @@
+[configuration]
+
+entry_symbol = "cesium_tiler_init"
+compatibility_minimum = 4.1
+
+[libraries]
+
+web.debug.nothreads.wasm32 = "res://addons/cesium_tiler/cesium_tiler.wasm"
+web.release.nothreads.wasm32 = "res://addons/cesium_tiler/cesium_tiler.wasm"
+
+[icons]
+
+CesiumTiler = "res://addons/cesium_tiler/icon.svg"
