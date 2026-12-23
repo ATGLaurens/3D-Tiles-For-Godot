@@ -424,13 +424,81 @@ set(VCPKG_CHAINLOAD_TOOLCHAIN_FILE "/path/to/Emscripten.cmake")
 4. Does Cesium Ion OAuth2 flow work in web context? (Currently may use localhost server)
 5. Are there any `system()` calls or file I/O that are show-stoppers?
 
-### Potential Show-Stoppers to Check Early
+## Minimal Dependency Analysis (Custom Tiler Approach)
 
-- [ ] `NetworkUtils::SystemOpenURL` uses `system()` — not available on web
-- [ ] `LocalCacheManager` file I/O — Emscripten FS is IndexedDB-backed, may work but needs testing
-- [ ] `LocalAssetAccessor` `file://` URLs — won't work on web
-- [ ] Cesium Native dependencies (s2, draco, sqlite3) — unknown wasm compatibility
-- [ ] OAuth2 localhost callback — may not work in web context
+### Cesium Native Modules
+
+| Module | Keep? | External Deps | Notes |
+|--------|-------|---------------|-------|
+| CesiumGeometry | ✅ Yes | glm | Header-only math |
+| CesiumGeospatial | ✅ Yes | glm | Lat/lon, ellipsoid |
+| Cesium3DTiles | ✅ Yes | glm, rapidjson | Tile data structures |
+| Cesium3DTilesContent | ✅ Yes | rapidjson | Tile content |
+| Cesium3DTilesReader | ✅ Yes | rapidjson | Tile parsing |
+| Cesium3DTilesSelection | ✅ Yes | glm, rapidjson, spdlog | LOD selection |
+| CesiumAsync | ✅ Yes | asyncplusplus, spdlog | Async operations |
+| CesiumJsonReader | ✅ Yes | rapidjson | JSON parsing |
+| CesiumUtility | ✅ Yes | ada-url, rapidjson, spdlog, fmt | Utilities |
+| CesiumQuantizedMeshTerrain | ✅ Yes | rapidjson | Terrain format |
+| CesiumGltf / CesiumGltfReader | ⚠️ Maybe | glm, rapidjson, draco | Can skip draco, use uncompressed |
+| CesiumRasterOverlays | ⚠️ Maybe | spdlog, expected-lite | Imagery overlays |
+| CesiumVectorData | ❌ No | blend2d (JIT) | Skip — JIT incompatible |
+| CesiumIonClient | ❌ No | curl, openssl | Use own tile server |
+| CesiumCurl | ❌ No | curl | Use Godot HTTPClient |
+| CesiumITwinClient | ❌ No | — | Not needed |
+
+### External Dependencies
+
+#### Header-only (no build needed) ✅
+- `glm` — Math library
+- `rapidjson` — JSON
+- `expected-lite` — std::expected polyfill
+- `earcut-hpp` — Triangulation
+- `picosha2` — SHA2 hashing
+- `stb` — Image loading (stb_image, stb_image_resize2, stb_image_write)
+- `modp-base64` — Base64 encoding
+- `libmorton` — Morton encoding
+- `ms-gsl` — Guidelines
+
+#### Simple libraries (should build for wasm) ✅
+- `fmt` — ✅ Confirmed builds for wasm32-emscripten
+- `spdlog` — Logging (depends on fmt)
+- `asyncplusplus` — Async/await
+- `ada-url` — URL parsing
+- `sqlite3` — Database (emscripten provides)
+- `zlib-ng` — Compression
+- `libwebp` — WebP decoding
+- `tinyxml2` — XML parsing
+- `meshoptimizer` — Mesh optimization
+
+#### To Skip / Replace ❌
+| Dependency | Replacement |
+|------------|-------------|
+| `draco` | Use uncompressed glTF or simple mesh formats |
+| `s2geometry` | Simpler geodesic math (lat/lon → xyz) |
+| `blend2d` / `asmjit` | Skip CesiumVectorData module |
+| `curl` / `openssl` / `cpp-httplib` | Godot HTTPClient (browser fetch) |
+| `libjpeg-turbo` | stb_image for JPEG |
+| `zstd` | zlib-ng or skip |
+| `ktx` | Skip if not needed |
+
+### Minimal Build Set
+
+**~10 libraries to build for wasm:**
+1. fmt ✅ (confirmed)
+2. spdlog
+3. asyncplusplus
+4. ada-url
+5. sqlite3 (emscripten provides)
+6. zlib-ng
+7. libwebp
+8. tinyxml2
+9. meshoptimizer
+10. (header-only: glm, rapidjson, expected-lite, earcut, stb, etc.)
+
+This is a **manageable set** — mostly header-only or simple CMake projects that should compile with emcc.
+
+---
 
 ---
 
@@ -453,10 +521,6 @@ set(VCPKG_CHAINLOAD_TOOLCHAIN_FILE "/path/to/Emscripten.cmake")
   - Successfully compiled C++ to `.wasm` side module with correct flags
   - Working recipe: `em++ -O1 --no-entry -sSIDE_MODULE=2 -sERROR_ON_UNDEFINED_SYMBOLS=0 -sEXPORTED_FUNCTIONS='["_entry"]' -sSUPPORT_LONGJMP=wasm -fvisibility=hidden -fPIC`
   - Key gotcha: `-O1` + SIDE_MODULE eliminates unreferenced code; need explicit `-sEXPORTED_FUNCTIONS` and `--no-entry`
-- [x] **Architecture decision:** Pursue Option A (Cesium Native → wasm) as best-effort
-  - Tight Godot integration required (meshes, physics, geometry interaction)
-  - Failure acceptable — document blockers clearly if infeasible
-  - Binary size acceptable with server-side compression
 - [x] **Phase 0 Step 3:** Assess Cesium Native wasm compatibility
   - Cloned Cesium Native v0.52.1
   - Analyzed vcpkg.json dependencies (28 packages)
@@ -464,7 +528,17 @@ set(VCPKG_CHAINLOAD_TOOLCHAIN_FILE "/path/to/Emscripten.cmake")
   - **Result: 5 blockers identified** (see Blocker Documentation section)
   - Primary blocker: no wasm32-emscripten vcpkg triplet
   - Additional blockers: JIT deps (blend2d, asmjit), networking (curl, openssl), s2geometry, SIMD deps
-- [ ] **Next:** Evaluate workaround strategies (custom triplet, manual dep builds, or subset approach)
+- [x] **Workaround discovered:** Custom vcpkg triplet works
+  - Created `wasm32-emscripten.cmake` triplet
+  - vcpkg bootstraps, detects em++, resolves dependencies
+  - `fmt` builds successfully for wasm32-emscripten
+  - Remaining issue: draco needs EMSCRIPTEN env var (vcpkg doesn't propagate)
+- [x] **Minimal dependency analysis complete**
+  - Identified ~10 essential libraries for a custom tiler
+  - Most are header-only or simple CMake projects
+  - Skip: draco, s2geometry, blend2d, curl, openssl
+  - See "Minimal Dependency Analysis" section above
+- [ ] **Next:** Attempt to build minimal dependency set manually (bypass vcpkg)
 
 ### Future Entries
 
