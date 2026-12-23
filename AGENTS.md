@@ -15,7 +15,7 @@ imagery, 3D buildings) from Cesium Ion and other sources.
 - **Build system:** SCons + CMake (for Cesium Native dependency)
 - **Package manager:** vcpkg (for C++ dependencies via Cesium Native)
 - **Current platforms:** Windows, Linux, macOS (Apple Silicon)
-- **Target platforms (in progress):** Web (WebAssembly), Android
+- **Target platforms (in progress):** Web (WebAssembly), Android (not part of current push)
 
 ---
 
