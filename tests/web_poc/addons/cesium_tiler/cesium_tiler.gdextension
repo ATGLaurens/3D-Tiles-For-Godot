@@ -5,6 +5,8 @@ compatibility_minimum = 4.1
 
 [libraries]
 
+linux.debug.x86_64 = "res://addons/cesium_tiler/libcesium_tiler.linux.so"
+linux.release.x86_64 = "res://addons/cesium_tiler/libcesium_tiler.linux.so"
 web.debug.nothreads.wasm32 = "res://addons/cesium_tiler/cesium_tiler.wasm"
 web.release.nothreads.wasm32 = "res://addons/cesium_tiler/cesium_tiler.wasm"
 
