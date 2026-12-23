@@ -538,7 +538,32 @@ This is a **manageable set** — mostly header-only or simple CMake projects tha
   - Most are header-only or simple CMake projects
   - Skip: draco, s2geometry, blend2d, curl, openssl
   - See "Minimal Dependency Analysis" section above
-- [ ] **Next:** Attempt to build minimal dependency set manually (bypass vcpkg)
+- [x] **Manual dependency builds — Phase 1 complete**
+  - Built 8 libraries for wasm32-emscripten using manual CMake + Emscripten toolchain:
+    - `libfmt.a`, `libspdlog.a`, `libasync++.a`, `libada.a`
+    - `libtinyxml2.a`, `libz-ng.a`, `libwebp.a` (+ decoder/demux/mux)
+  - All verified as valid WebAssembly object files
+  - Build location: `/workspace/wasm_deps/install/`
+  - Approach: bypass vcpkg entirely, direct emcc builds
+- [ ] **Next:** Build remaining header-only deps (glm, rapidjson, stb), then attempt Cesium Native module compilation
+
+### Cesium Ion Support on Web
+
+**Assessment: Feasible with refactoring**
+
+| Aspect | Current (Desktop) | Web Approach |
+|--------|-------------------|--------------|
+| HTTP | libcurl via CesiumIonClient | Godot HTTPClient (browser fetch) |
+| TLS/SSL | OpenSSL | Browser handles TLS |
+| OAuth2 | Localhost callback | Needs redesign or direct token input |
+| API calls | REST over HTTPS | Same — just different HTTP backend |
+
+**Required changes:**
+1. Abstract the HTTP layer in CesiumIonClient (already partially done via IAssetAccessor)
+2. Implement Godot HTTPClient backend for web
+3. Redesign OAuth2 flow for web (or require users to provide access tokens directly)
+
+**Not a show-stopper** — just additional refactoring work.
 
 ### Future Entries
 
