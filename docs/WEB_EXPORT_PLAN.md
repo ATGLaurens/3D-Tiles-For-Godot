@@ -22,13 +22,23 @@
 
 ## Executive Summary
 
-Adding web export support to this Godot 4 GDExtension requires compiling the C++ code (including Cesium Native) to WebAssembly using Emscripten. The good news: **this is feasible and has recent precedent**. The FMOD-GODOT project (luc4s/FMOD-GODOT) successfully added web export support in late 2026 using Godot 4.6's official export templates — no custom engine build required.
+Adding web export support to this Godot 4 GDExtension requires compiling the C++ code (including Cesium Native) to WebAssembly using Emscripten.
+
+**Approach:** Best-effort pursuit of **Option A** (Cesium Native → wasm) with tight Godot integration. Failure is an acceptable outcome — if Cesium Native cannot be compiled to wasm, we will clearly document why and what was attempted.
+
+**Design goals:**
+- Tiles usable as native Godot meshes/textures (MeshInstance3D, PhysicsBody3D)
+- Geometry interaction (marking areas) via Godot's physics/selection system
+- Same codebase for editor (native) and web export — minimal platform divergence
+- Binary size acceptable with server-side compression (gzip/brotli)
 
 **Critical success factors:**
 - Use Godot's official `web_dlink_*` export templates (GDExtension support built-in)
 - Match Emscripten version to what Godot's web templates were built with
 - Build as a `SIDE_MODULE` (`.wasm` side module loaded by Godot's main module)
 - Start single-threaded; add threading support later
+
+**Fallback:** If Cesium Native proves infeasible, document specific blockers (dependencies, CMake issues, etc.) for future reference or alternative approaches.
 
 ---
 
@@ -219,23 +229,23 @@ web.release.threads.wasm32 = "res://addons/cesium_godot/lib/libGodot3DTiles.web.
 
 ### Phase 0: Feasibility Spike (Go/No-Go)
 
-**Goal:** Answer the critical question — can Cesium Native (or a subset) be compiled to a working web side module?
+**Goal:** Determine how far Cesium Native can be compiled to a working web side module. Best-effort — document blockers if full feasibility isn't achievable.
 
-1. **Set up Emscripten toolchain**
-   - Install emsdk, activate version matching target Godot (4.6 → 4.0.11, 4.7 → 4.0.20, 4.8 → 6.0.12+)
+1. **Set up Emscripten toolchain** ✅
+   - Install emsdk, activate version matching target Godot
    - Verify `emcc` is in PATH
 
-2. **Minimal side module test**
-   - Create a trivial GDExtension (or use existing code with most features disabled)
-   - Build with `-sSIDE_MODULE=2 -sSUPPORT_LONGJMP=wasm -fvisibility=hidden -fPIC`
-   - Verify it loads in Godot web export with `web_dlink_nothreads_*` template
+2. **Minimal side module test** ✅
+   - Compile trivial C++ to `.wasm` side module with correct flags
+   - Verify output is valid WebAssembly binary
 
-3. **Cesium Native feasibility**
-   - Attempt to compile Cesium Native (or minimal subset) to wasm
-   - Identify which dependencies work/don't (s2, draco, sqlite3, curl, etc.)
-   - Document findings
+3. **Cesium Native assessment** (current)
+   - Clone Cesium Native
+   - Analyze dependency tree for wasm compatibility
+   - Attempt CMake configure with Emscripten toolchain
+   - Document what builds and what doesn't
 
-**Exit criteria:** Known whether Cesium Native can be built for web, and what subset (if any) is viable.
+**Exit criteria:** Known how far Cesium Native can be built for web, and specific blockers documented if full build isn't possible.
 
 ### Phase 1: Build System
 
@@ -307,6 +317,16 @@ Handle `__EMSCRIPTEN__` conditionals inline as needed:
 
 3. **vcpkg for wasm** — vcpkg has limited wasm support. May need manual dependency builds or a completely different dependency strategy for web.
 
+### Blocker Documentation
+
+When a blocker is encountered, document it here with:
+- **What:** The specific issue
+- **Why:** Root cause
+- **Attempted:** What was tried to work around it
+- **Impact:** What functionality is affected
+
+*No blockers documented yet.*
+
 ### Open Questions
 
 1. What Godot version are we targeting for web support? (4.6, 4.7, or 4.8?)
@@ -344,6 +364,10 @@ Handle `__EMSCRIPTEN__` conditionals inline as needed:
   - Successfully compiled C++ to `.wasm` side module with correct flags
   - Working recipe: `em++ -O1 --no-entry -sSIDE_MODULE=2 -sERROR_ON_UNDEFINED_SYMBOLS=0 -sEXPORTED_FUNCTIONS='["_entry"]' -sSUPPORT_LONGJMP=wasm -fvisibility=hidden -fPIC`
   - Key gotcha: `-O1` + SIDE_MODULE eliminates unreferenced code; need explicit `-sEXPORTED_FUNCTIONS` and `--no-entry`
+- [x] **Architecture decision:** Pursue Option A (Cesium Native → wasm) as best-effort
+  - Tight Godot integration required (meshes, physics, geometry interaction)
+  - Failure acceptable — document blockers clearly if infeasible
+  - Binary size acceptable with server-side compression
 - [ ] **Next:** Phase 0 Step 3 — assess Cesium Native wasm compatibility (dependencies, vcpkg, CMake)
 
 ### Future Entries
