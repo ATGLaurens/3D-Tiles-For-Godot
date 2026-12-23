@@ -340,7 +340,11 @@ Handle `__EMSCRIPTEN__` conditionals inline as needed:
   - Created Python-based `xz` wrapper at `/workspace/bin/xz` (sandbox lacks xz-utils, no root)
   - Installed scons via pip
   - Verified: `emcc 6.0.12` and `scons` both working
-- [ ] **Next:** Phase 0 Step 2 — build minimal test side module to verify toolchain
+- [x] **Phase 0 Step 2:** Build minimal test side module
+  - Successfully compiled C++ to `.wasm` side module with correct flags
+  - Working recipe: `em++ -O1 --no-entry -sSIDE_MODULE=2 -sERROR_ON_UNDEFINED_SYMBOLS=0 -sEXPORTED_FUNCTIONS='["_entry"]' -sSUPPORT_LONGJMP=wasm -fvisibility=hidden -fPIC`
+  - Key gotcha: `-O1` + SIDE_MODULE eliminates unreferenced code; need explicit `-sEXPORTED_FUNCTIONS` and `--no-entry`
+- [ ] **Next:** Phase 0 Step 3 — assess Cesium Native wasm compatibility (dependencies, vcpkg, CMake)
 
 ### Future Entries
 
