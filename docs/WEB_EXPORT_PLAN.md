@@ -553,10 +553,24 @@ This is a **manageable set** — mostly header-only or simple CMake projects tha
   - `CesiumGeospatial` partially compiles (needs CesiumUtility include path)
   - Inter-module dependencies work — just need proper include paths
   - **Major milestone: Cesium Native → wasm is VIABLE**
-- [ ] **Next:** Build complete Cesium Native module set with proper include paths
-  - Create build script that handles inter-module dependencies
-  - Compile all essential modules: Geometry, Geospatial, Utility, Async, 3DTiles, etc.
-  - Link into a test side module
+- [x] **Full module build attempt — results**
+  - Created `/workspace/wasm_deps/build_cesium_wasm.sh` build script
+  - **Core modules build well:**
+    - CesiumGeometry: 18/18 ✅
+    - CesiumGeospatial: 18/19 (only S2CellID.cpp fails — needs s2geometry)
+    - CesiumUtility: 11/13
+  - **Higher-level modules have many failures:**
+    - CesiumAsync: 3/13 (needs sqlite3, curl for some files)
+    - Cesium3DTilesContent: 1/15 (needs draco, converters)
+    - Cesium3DTilesSelection: 4/37 (needs many deps)
+    - CesiumGltf/Reader: 5/26 (needs draco, meshoptimizer)
+    - CesiumRasterOverlays: 1/19 (needs curl, overlay providers)
+  - **Conclusion:** Core geospatial modules viable, higher-level modules need
+    problematic dependencies (draco, s2, curl). Custom minimal tiler using
+    only core modules is the pragmatic path.
+- [ ] **Next:** Build a minimal test using only core modules (Geometry, Geospatial, Utility)
+  - Create a simple tileset loader that uses quantized-mesh terrain
+  - Verify end-to-end: load terrain → generate mesh → render in Godot web
 
 ### Cesium Ion Support on Web
 
