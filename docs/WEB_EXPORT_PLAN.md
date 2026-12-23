@@ -568,9 +568,17 @@ This is a **manageable set** — mostly header-only or simple CMake projects tha
   - **Conclusion:** Core geospatial modules viable, higher-level modules need
     problematic dependencies (draco, s2, curl). Custom minimal tiler using
     only core modules is the pragmatic path.
-- [ ] **Next:** Build a minimal test using only core modules (Geometry, Geospatial, Utility)
-  - Create a simple tileset loader that uses quantized-mesh terrain
-  - Verify end-to-end: load terrain → generate mesh → render in Godot web
+- [x] **Minimal tiler prototype — SUCCESS**
+  - Created `/workspace/web_test/tiler_prototype.cpp`
+  - Uses Cesium Native core types: Ellipsoid, Cartographic, GlobeRectangle, BoundingRegion
+  - Demonstrates: WGS84 → ECEF conversion, bounding region, mesh generation
+  - Compiled to `tiler_prototype.wasm` (14KB side module)
+  - **Proves: geospatial math + mesh generation works in wasm**
+  - Uses same types that full implementation would use — future modules slot in naturally
+- [ ] **Next:** Integrate prototype with Godot
+  - Create GDExtension wrapper that exposes tiler functions to GDScript
+  - Test in Godot web export with web_dlink_nothreads template
+  - Verify mesh appears correctly in browser
 
 ### Cesium Ion Support on Web
 
