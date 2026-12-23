@@ -583,11 +583,28 @@ This is a **manageable set** — mostly header-only or simple CMake projects tha
     - `set_local_origin(x, y, z)` — sets Godot local origin
   - Compiled to `cesium_tiler.wasm` (199KB side module)
   - **Full pipeline works: godot-cpp + Cesium Native + wasm**
-- [ ] **Next:** Test in Godot web export
-  - Create `.gdextension` config file
-  - Create minimal Godot project
-  - Export with `web_dlink_nothreads` template
+- [x] **Godot web export POC project — created**
+  - Created `tests/web_poc/` with minimal Godot project
+  - `.gdextension` config for `web.nothreads.wasm32`
+  - Test script validates class registration and method calls
+  - **Ready for testing on local machine with Godot 4.1+**
+- [ ] **Next:** Test on local machine
+  - Open `tests/web_poc/` in Godot editor
+  - Export to web with `web_dlink_nothreads` template
   - Verify CesiumTiler class loads and methods work in browser
+  - Document results and any issues
+
+### Testing Instructions
+
+1. **Open the project:** Open `tests/web_poc/project.godot` in Godot 4.1+
+2. **Enable GDExtension:** The `.gdextension` file should auto-load
+3. **Run the scene:** Press F6 or F5 — the `main.gd` script will test the extension
+4. **Export to web:** 
+   - Project → Export → Add → Web
+   - Enable "Extensions Support"
+   - Enable "Thread Support" (or use nothreads variant)
+   - Export and serve with COOP/COEP headers (or use nothreads)
+5. **Verify in browser:** Check console for "Cesium Tiler Web Test" output
 
 ### Cesium Ion Support on Web
 
