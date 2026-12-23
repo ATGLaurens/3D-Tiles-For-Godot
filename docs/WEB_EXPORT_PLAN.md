@@ -575,10 +575,19 @@ This is a **manageable set** — mostly header-only or simple CMake projects tha
   - Compiled to `tiler_prototype.wasm` (14KB side module)
   - **Proves: geospatial math + mesh generation works in wasm**
   - Uses same types that full implementation would use — future modules slot in naturally
-- [ ] **Next:** Integrate prototype with Godot
-  - Create GDExtension wrapper that exposes tiler functions to GDScript
-  - Test in Godot web export with web_dlink_nothreads template
-  - Verify mesh appears correctly in browser
+- [x] **GDExtension wrapper — SUCCESS**
+  - Built godot-cpp for wasm32-emscripten (`libgodot-cpp.web.template_release.wasm32.a`)
+  - Created `CesiumTiler` GDExtension class with methods:
+    - `generate_test_mesh()` — generates terrain mesh from geospatial data
+    - `test_georeference(lat, lon, height)` — converts to ECEF
+    - `set_local_origin(x, y, z)` — sets Godot local origin
+  - Compiled to `cesium_tiler.wasm` (199KB side module)
+  - **Full pipeline works: godot-cpp + Cesium Native + wasm**
+- [ ] **Next:** Test in Godot web export
+  - Create `.gdextension` config file
+  - Create minimal Godot project
+  - Export with `web_dlink_nothreads` template
+  - Verify CesiumTiler class loads and methods work in browser
 
 ### Cesium Ion Support on Web
 
