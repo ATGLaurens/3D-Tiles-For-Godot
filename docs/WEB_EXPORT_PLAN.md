@@ -575,36 +575,104 @@ This is a **manageable set** — mostly header-only or simple CMake projects tha
   - Compiled to `tiler_prototype.wasm` (14KB side module)
   - **Proves: geospatial math + mesh generation works in wasm**
   - Uses same types that full implementation would use — future modules slot in naturally
-- [x] **GDExtension wrapper — SUCCESS**
-  - Built godot-cpp for wasm32-emscripten (`libgodot-cpp.web.template_release.wasm32.a`)
+- [x] **GDExtension wrapper — SUCCESS (Godot 4.8)**
+  - Built godot-cpp **master branch** (synced with Godot 4.8-stable) for both Linux and Web
   - Created `CesiumTiler` GDExtension class with methods:
     - `generate_test_mesh()` — generates terrain mesh from geospatial data
     - `test_georeference(lat, lon, height)` — converts to ECEF
     - `set_local_origin(x, y, z)` — sets Godot local origin
-  - Compiled to `cesium_tiler.wasm` (199KB side module)
-  - **Full pipeline works: godot-cpp + Cesium Native + wasm**
-- [x] **Godot web export POC project — created**
+  - Built **both native Linux (`.so`, 1 MB)** and **web (`.wasm`, 168 KB)** binaries
+  - **Verified working in Godot 4.8 editor:** class registers, georeferencing and mesh generation work
+- [x] **Godot web export POC project — created and tested**
   - Created `tests/web_poc/` with minimal Godot project
-  - `.gdextension` config for `web.nothreads.wasm32`
+  - `.gdextension` config with both `linux.x86_64` and `web.nothreads.wasm32` entries
   - Test script validates class registration and method calls
-  - **Ready for testing on local machine with Godot 4.1+**
-- [ ] **Next:** Test on local machine
-  - Open `tests/web_poc/` in Godot editor
+  - **Tested with Godot 4.8 CLI — extension loads and runs correctly**
+- [ ] **Next:** Test web export on local machine
+  - Open `tests/web_poc/` in Godot 4.8 editor
   - Export to web with `web_dlink_nothreads` template
   - Verify CesiumTiler class loads and methods work in browser
   - Document results and any issues
 
+### Key Findings from Testing
+
+#### godot-cpp Version Requirements
+
+| Godot Version | godot-cpp Branch | Notes |
+|---------------|-----------------|-------|
+| 4.1.4 | `godot-4.1.4-stable` | Works but crashes with Godot 4.8 |
+| 4.8 | `master` (with `api_version=4.8`) | **Required for Godot 4.8** |
+
+The godot-cpp `master` branch is synced with Godot 4.8-stable. When building, use:
+```bash
+scons platform=linux target=template_release api_version=4.8
+scons platform=web arch=wasm32 target=template_release api_version=4.8
+```
+
+#### GDExtension Requires Both Native and Web Binaries
+
+The editor runs on a native platform (Linux/Windows/macOS). Even when exporting to web, the editor needs to load the GDExtension for project scanning. Therefore:
+
+- **Native binary** (`.so`/`.dll`/`.dylib`) — for editor iteration
+- **Web binary** (`.wasm`) — for web export
+
+Both entries go in the `.gdextension` file:
+```ini
+[libraries]
+linux.debug.x86_64 = "res://addons/cesium_tiler/libcesium_tiler.linux.so"
+linux.release.x86_64 = "res://addons/cesium_tiler/libcesium_tiler.linux.so"
+web.debug.nothreads.wasm32 = "res://addons/cesium_tiler/cesium_tiler.wasm"
+web.release.nothreads.wasm32 = "res://addons/cesium_tiler/cesium_tiler.wasm"
+```
+
+#### Linking Static Libraries
+
+When linking Cesium Native static libraries with godot-cpp, use group flags to handle circular dependencies:
+```bash
+g++ ... -Wl,--start-group \
+  libgodot-cpp.a libCesiumGeometry.a libCesiumGeospatial.a libCesiumUtility.a \
+  libfmt.a libspdlog.a \
+  -Wl,--end-group -o output.so
+```
+
+#### Binaries Should Not Be Committed to Git
+
+Binaries (`.so`, `.wasm`, `.dll`, `.dylib`) are build artifacts and should be:
+- Excluded via `.gitignore` (`*.so`, `*.wasm`, etc.)
+- Built by a build script or CI
+- Distributed via GitHub Releases or similar
+
+The `.gitignore` already excludes `*.so` and `*.dll`. Added `*.wasm`.
+
+#### Testing with Godot CLI
+
+Godot can be used via CLI for headless testing:
+```bash
+# Download Godot 4.8 Linux binary
+godot --headless --quit  # Test project loads
+```
+
+Note: Godot requires `libfontconfig.so.1` on Linux (can be ignored for headless testing).
+
 ### Testing Instructions
 
-1. **Open the project:** Open `tests/web_poc/project.godot` in Godot 4.1+
-2. **Enable GDExtension:** The `.gdextension` file should auto-load
-3. **Run the scene:** Press F6 or F5 — the `main.gd` script will test the extension
-4. **Export to web:** 
+1. **Build the binaries** (see Build Script section below)
+2. **Open the project:** Open `tests/web_poc/project.godot` in Godot 4.8
+3. **Run the scene:** Press F5 — the `main.gd` script will test the extension
+4. **Expected output:**
+   ```
+   === Cesium Tiler Web Test ===
+   ✓ CesiumTiler class is registered
+   --- Testing georeference ---
+   ECEF: 1334741.34, -4654796.23, 4137222.72
+   --- Testing mesh generation ---
+   Generated mesh: 64 vertices, 294 indices
+   ```
+5. **Export to web:**
    - Project → Export → Add → Web
-   - Enable "Extensions Support"
-   - Enable "Thread Support" (or use nothreads variant)
-   - Export and serve with COOP/COEP headers (or use nothreads)
-5. **Verify in browser:** Check console for "Cesium Tiler Web Test" output
+   - Enable **Extensions Support**
+   - Use **Thread Support: Off** (nothreads variant)
+   - Export and serve in browser
 
 ### Cesium Ion Support on Web
 
@@ -623,6 +691,23 @@ This is a **manageable set** — mostly header-only or simple CMake projects tha
 3. Redesign OAuth2 flow for web (or require users to provide access tokens directly)
 
 **Not a show-stopper** — just additional refactoring work.
+
+### 2025-01 — GDExtension POC Working (Godot 4.8)
+
+- [x] Downloaded Godot 4.8 Linux binary for CLI testing
+- [x] Built godot-cpp **master branch** for Linux and Web (`api_version=4.8`)
+- [x] Built Cesium Native core modules for Linux and Web
+- [x] Built fmt and spdlog for Linux and Web
+- [x] Created `CesiumTiler` GDExtension class
+- [x] Built native Linux `.so` (1 MB) — loads in Godot 4.8 editor
+- [x] Built web `.wasm` (168 KB) — ready for web export
+- [x] Verified extension loads and runs in Godot 4.8:
+  - Class registration: ✅
+  - Georeferencing (lat/lon → ECEF): ✅
+  - Mesh generation (64 vertices, 294 indices): ✅
+- [x] Updated `.gdextension` with both Linux and Web entries
+- [x] Added `*.wasm` to `.gitignore` (binaries are build artifacts)
+- [ ] **Next:** Test web export in browser on local machine
 
 ### Future Entries
 
