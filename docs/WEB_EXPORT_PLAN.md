@@ -1,0 +1,360 @@
+# Web Export Support Plan
+
+> **Living document** — This file tracks the research, decisions, and progress for adding web export (WebAssembly) support to 3D-Tiles-For-Godot. It is intended to be updated incrementally so future sessions can pick up without relying on conversation history.
+>
+> **Branch:** `vibe/web-export-support`
+> **Last updated:** 2025-01
+
+---
+
+## Table of Contents
+
+1. [Executive Summary](#executive-summary)
+2. [Reference Projects Research](#reference-projects-research)
+3. [Godot Documentation Resources](#godot-documentation-resources)
+4. [Key Technical Findings](#key-technical-findings)
+5. [Decisions Made](#decisions-made)
+6. [Updated Plan](#updated-plan)
+7. [Open Questions & Risks](#open-questions--risks)
+8. [Progress Log](#progress-log)
+
+---
+
+## Executive Summary
+
+Adding web export support to this Godot 4 GDExtension requires compiling the C++ code (including Cesium Native) to WebAssembly using Emscripten. The good news: **this is feasible and has recent precedent**. The FMOD-GODOT project (luc4s/FMOD-GODOT) successfully added web export support in late 2026 using Godot 4.6's official export templates — no custom engine build required.
+
+**Critical success factors:**
+- Use Godot's official `web_dlink_*` export templates (GDExtension support built-in)
+- Match Emscripten version to what Godot's web templates were built with
+- Build as a `SIDE_MODULE` (`.wasm` side module loaded by Godot's main module)
+- Start single-threaded; add threading support later
+
+---
+
+## Reference Projects Research
+
+### 1. FMOD-GODOT (luc4s/FMOD-GODOT) — Most Relevant
+
+**URL:** https://github.com/luc4s/FMOD-GODOT/issues/1 and PR #2
+
+A C++ GDExtension that successfully added web export support. Key takeaways:
+
+| Aspect | Finding |
+|--------|---------|
+| **Godot version** | 4.6 official export templates work |
+| **Templates needed** | No custom build — `web_dlink_{debug,release}.zip` and `web_dlink_nothreads_*` are included in official templates |
+| **Emscripten version** | Must match Godot's web CI: **4.0.11** for Godot 4.6 |
+| **Build type** | Side module (`-sSIDE_MODULE=1`), single-threaded first |
+| **gdextension keys** | Use `web.{debug,release}.nothreads.wasm32` (not `web.debug.wasm32`) so threaded presets don't pick up non-threaded modules |
+| **PIC requirement** | Static libraries must be compiled with `-fPIC` to link into side module |
+| **JS imports** | Godot's main module provides `ccall`, `cwrap`, `getValue`, `setValue`, `emscripten_asm_const_int`, etc. |
+| **gotcha** | Side-module exports not published on `Module` — may need `EM_ASM` shim to copy from `wasmImports` |
+| **wasm32 issues** | `size_t` is 4 bytes on wasm32 (unsigned long can't be bound by godot-cpp); pointer sizes differ |
+| **Threading** | Single-threaded first; threaded variant possible but needs `threads/emscripten_pool_size >= 16` |
+
+**Phase 0 go/no-go test:** Build minimal side module, verify it links, JS imports resolve, and runs in browser. This de-risks everything before real work.
+
+### 2. godot-rust/gdext — WebAssembly Knowledge Base
+
+**URL:** https://github.com/godot-rust/gdext/issues/438
+**Book:** https://godot-rust.github.io/book/toolchain/export-web.html
+
+Comprehensive knowledge base for WASM builds (Rust-specific but principles apply to C++):
+
+| Aspect | Finding |
+|--------|---------|
+| **Godot 4.3+ exception handling** | Templates compiled with `-sSUPPORT_LONGJMP=wasm`. GDExtensions must use `-sSUPPORT_LONGJMP=wasm` too, or use `-Cllvm-args=-enable-emscripten-cxx-exceptions=0` |
+| **SIDE_MODULE flag** | `-sSIDE_MODULE=2` for the extension (Godot's main module is side module 1) |
+| **Visibility** | `-fvisibility=hidden` / `-Z default-visibility=hidden` to prevent symbol merging between extensions |
+| **Thread support** | Godot 4.3+ supports `threads=no` export. Extension needs separate builds: `.threads.wasm` and `.wasm` (nothreads) |
+| **gdextension entries** | `web.debug.threads.wasm32`, `web.release.threads.wasm32`, `web.debug.wasm32`, `web.release.wasm32` |
+| **COOP/COEP headers** | Required for threaded builds: `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` |
+| **Single-threaded advantage** | No special headers needed, works on more hosts (itch.io, GitHub Pages, etc.) |
+
+### 3. kumikae-as3 (AniCanon/kumikae-as3) PR #41
+
+**URL:** https://github.com/AniCanon/kumikae-as3/pull/41
+
+Recent (Nov 2026) C++ GDExtension web support for Godot 4.7:
+
+| Aspect | Finding |
+|--------|---------|
+| **Target** | Stock Godot 4.7 web exports, single-threaded (`variant/thread_support=false`) |
+| **Emscripten** | 4.0.20 (matching Godot 4.7.2 web template) |
+| **Flags** | `-sSIDE_MODULE=1 -sSUPPORT_LONGJMP=wasm -fvisibility=hidden` |
+| **gotcha** | `std::__hash_memory` shim needed for Emscripten LLVM 21+ |
+| **wasm32 fixes** | Handle alignment (16-byte aligned `operator new`/`delete`), missing `<algorithm>` include |
+| **gdextension** | Registers `web.wasm32` entry |
+
+### 4. godot-dlang WEBEXPORT.md
+
+**URL:** https://github.com/godot-dlang/godot-dlang/blob/master/WEBEXPORT.md
+
+Notes that LDC builds shared libraries for wasm with `.so` extensions — may need to rename to `.wasm`. Confirms the general approach: build Godot with `dlink_enabled=yes`, use emsdk.
+
+---
+
+## Godot Documentation Resources
+
+### Exporting for the Web (Godot 4.8 docs)
+
+**URL:** https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_web.html
+
+Key points:
+- **GDExtensions need to be specifically compiled for web** — native binaries won't work
+- **Extension Support** checkbox must be enabled in export preset
+- **Thread Support** (Godot 4.3+): single-threaded is now default and preferred
+- **Threaded exports require COOP/COEP headers** for cross-origin isolation
+- **Single-threaded** works everywhere, no special headers, better compatibility
+- **WebGL 2.0 only** — Forward+/Mobile renderers not supported; must use Compatibility renderer
+- **HTTP restrictions on web:**
+  - No `StreamPeer` access
+  - No threaded/blocking mode
+  - Cannot poll more than once per frame (polling in a loop will freeze)
+  - No chunked responses
+  - Host verification cannot be disabled
+  - Subject to same-origin policy
+- **File system:** Emscripten FS backed by IndexedDB
+- **Networking:** Only HTTP client, HTTP requests, WebSocket (client), WebRTC
+
+### Compiling for the Web (Godot 4.8 docs)
+
+**URL:** https://docs.godotengine.org/en/stable/engine_details/development/compiling/compiling_for_web.html
+
+Key points:
+- **Emscripten 6.0.12+** required for Godot 4.8 templates
+- Build with `scons platform=web dlink_enabled=yes target=template_release` for GDExtension support
+- Output: `godot.web.template_release.wasm32.dlink.zip` → rename to `web_dlink_release.zip`
+- `threads=no` option for single-threaded templates
+- Official templates include both threaded and non-threaded dlink variants
+
+---
+
+## Key Technical Findings
+
+### Build Architecture
+
+```
+Godot Web Export (main module, provided by official templates)
+├── godot.wasm (main engine module)
+├── godot.js (JavaScript glue)
+└── Loads GDExtension side modules at runtime:
+    └── libGodot3DTiles.wasm (our extension, SIDE_MODULE=2)
+```
+
+The extension is a **side module** — a `.wasm` file dynamically loaded by Godot's main module at runtime, similar to how `.dll`/`.so`/`.dylib` work on native.
+
+### Emscripten Flags for GDExtension Side Modules
+
+```bash
+# Required flags (from research)
+-sSIDE_MODULE=2              # Side module (Godot main is module 1)
+-sSUPPORT_LONGJMP=wasm       # Exception handling compat with Godot 4.3+
+-fvisibility=hidden          # Prevent symbol merging between extensions
+-fPIC                        # Position independent code (required for side modules)
+```
+
+For single-threaded builds, additionally:
+```bash
+# Remove/omit pthread flags
+# No -pthread, no +atomics target feature
+```
+
+For threaded builds:
+```bash
+-pthread
+-C target-feature=+atomics
+```
+
+### .gdextension File Entries
+
+```ini
+[libraries]
+# Single-threaded only (initial approach)
+web.debug.nothreads.wasm32 = "res://addons/cesium_godot/lib/libGodot3DTiles.web.nothreads.debug.wasm32.wasm"
+web.release.nothreads.wasm32 = "res://addons/cesium_godot/lib/libGodot3DTiles.web.nothreads.release.wasm32.wasm"
+
+# Later: threaded variants
+web.debug.threads.wasm32 = "res://addons/cesium_godot/lib/libGodot3DTiles.web.threads.debug.wasm32.wasm"
+web.release.threads.wasm32 = "res://addons/cesium_godot/lib/libGodot3DTiles.web.threads.release.wasm32.wasm"
+```
+
+### Emscripten Version Compatibility
+
+| Godot Version | Emscripten Version |
+|---------------|-------------------|
+| 4.6 | 4.0.11 |
+| 4.7 | 4.0.20 |
+| 4.8 | 6.0.12+ |
+
+**Side modules must be built with a compatible Emscripten version** — ideally the same as what Godot's web templates were built with.
+
+---
+
+## Decisions Made
+
+| # | Topic | Decision |
+|---|-------|----------|
+| 1.1 | GDExtension to WebAssembly | Use Emscripten to build `.wasm` side module. Use Godot's official `web_dlink_*` templates (no custom engine build). |
+| 1.2 | HTTP Client | **Option C (Hybrid)** if libcurl usage is extensive; otherwise Option A (Godot HTTPClient everywhere). Start simple — evaluate actual libcurl usage first. |
+| 1.3 | Threading | Use Godot's built-in threading (works on web with correct COOP/COEP headers). Start single-threaded as first step, then add threaded support. Must not stutter. |
+| 1.4 | Cesium Native to wasm | **TBD** — depends on amount of work for needed features. Must work for web project; editor support is nice-to-have, not a goal. |
+| 2.1 | Minimal Web Build | Empty export / minimal GDExtension that registers classes, to verify the pipeline before adding full functionality. |
+| 2.2 | HTTP Client Migration | Based on 1.2 decision outcome. |
+| 2.3 | Threading Workaround | Support threading (Godot's built-in). Single-threaded only if threading proves prohibitively difficult. |
+| 3.2 | Emscripten Toolchain | Assume setup similar to compiling Godot for web — source the relevant script from the repo, don't integrate emscripten into this repo. User will handle triplet/CMake config questions. |
+| 3.4 | CI/CD for Web | Optional. User can compile/test on their own machine if needed. |
+| 4.1 | Platform Detection | Handle `__EMSCRIPTEN__` conditionals inline during other steps, not as a separate phase. |
+| 4.2 | File System Access | Review for show-stoppers. Check early if they block; only do full review if needed. |
+| 4.3 | NetworkUtils | Use Godot native equivalents where they make sense. Depends on what utils are needed. |
+| 5.1 | Test Web Export | Create sample project, export to web, verify tiles load and Cesium Ion auth works. |
+| 5.2 | Documentation | Living document (this file) + `docs/BUILD_WEB.md` as we go. |
+| — | Branch strategy | Separate branch `vibe/web-export-support` so changes can be reapplied if origin updates. |
+| — | Cesium Ion auth | Server may host both plugin and auth. May need configurable URL for auth endpoint. Everything is essentially API calls. |
+
+---
+
+## Updated Plan
+
+### Phase 0: Feasibility Spike (Go/No-Go)
+
+**Goal:** Answer the critical question — can Cesium Native (or a subset) be compiled to a working web side module?
+
+1. **Set up Emscripten toolchain**
+   - Install emsdk, activate version matching target Godot (4.6 → 4.0.11, 4.7 → 4.0.20, 4.8 → 6.0.12+)
+   - Verify `emcc` is in PATH
+
+2. **Minimal side module test**
+   - Create a trivial GDExtension (or use existing code with most features disabled)
+   - Build with `-sSIDE_MODULE=2 -sSUPPORT_LONGJMP=wasm -fvisibility=hidden -fPIC`
+   - Verify it loads in Godot web export with `web_dlink_nothreads_*` template
+
+3. **Cesium Native feasibility**
+   - Attempt to compile Cesium Native (or minimal subset) to wasm
+   - Identify which dependencies work/don't (s2, draco, sqlite3, curl, etc.)
+   - Document findings
+
+**Exit criteria:** Known whether Cesium Native can be built for web, and what subset (if any) is viable.
+
+### Phase 1: Build System
+
+1. **Add `web` platform to SConstruct/CesiumBuildUtils.py**
+   - Detect `platform=web` or `__EMSCRIPTEN__`
+   - Set appropriate compile/link flags
+   - Skip vcpkg/native builds for web (use alternative dependency strategy)
+
+2. **Update `godot3dtiles/addons/cesium_godot/Godot3DTiles.gdextension`**
+   - Add `web.debug.nothreads.wasm32` and `web.release.nothreads.wasm32` entries
+   - Add threaded entries later when threading is supported
+
+3. **Dependency strategy for web**
+   - Evaluate: vcpkg wasm triplet vs. manual Emscripten builds vs. subset of Cesium Native
+   - Document chosen approach
+
+### Phase 2: HTTP Client
+
+1. **Audit libcurl usage**
+   - Count usages of `CurlHttpClient.h` across codebase
+   - If extensive → keep libcurl for native, use `GodotHttpClient` for web (Option C)
+   - If minimal → replace with `GodotHttpClient` everywhere (Option A)
+
+2. **Implement web HTTP path**
+   - Use `GodotHttpClient` (already exists, works on web via Godot's HTTPClient → fetch API)
+   - Note Godot web HTTP restrictions (no blocking, no StreamPeer, etc.)
+
+### Phase 3: Threading
+
+1. **Single-threaded first step**
+   - Ensure code works without `std::thread` / `BRThreadPool` on web
+   - Use Godot's main thread with async patterns where needed
+
+2. **Add threading support**
+   - Use Godot's built-in threading (not custom `BRThreadPool`)
+   - Build both threaded (`.threads.wasm`) and non-threaded (`.wasm`) variants
+   - Requires COOP/COEP headers for threaded exports
+
+### Phase 4: Platform-Specific Code
+
+Handle `__EMSCRIPTEN__` conditionals inline as needed:
+
+1. **NetworkUtils.h** — `system()` calls don't exist on web. Use Godot native equivalents (e.g., `OS::shell_open`).
+2. **LocalCacheManager** — File system access via Emscripten FS (IndexedDB-backed). Review if show-stopper.
+3. **LocalAssetAccessor** — `file://` URLs won't work on web. Review impact.
+4. **Any other `system()`, file I/O, or platform-specific calls**
+
+### Phase 5: Testing & Documentation
+
+1. **Create test project**
+   - Minimal Godot project using the plugin
+   - Export to web, verify tiles load
+   - Test Cesium Ion authentication (may need configurable auth URL)
+
+2. **Documentation**
+   - This file (living plan)
+   - `docs/BUILD_WEB.md` — build instructions for web
+   - Update README supported platforms
+
+---
+
+## Open Questions & Risks
+
+### Critical Risks
+
+1. **Cesium Native to wasm feasibility** — Unknown. Cesium Native is a large C++ library with many dependencies (s2, abseil, draco, sqlite3, curl, etc.). Some may not compile to wasm. **This is the #1 risk.**
+
+2. **Emscripten version matching** — Side modules need compatible Emscripten version with Godot's web templates. Must pin to exact version.
+
+3. **vcpkg for wasm** — vcpkg has limited wasm support. May need manual dependency builds or a completely different dependency strategy for web.
+
+### Open Questions
+
+1. What Godot version are we targeting for web support? (4.6, 4.7, or 4.8?)
+2. Can Cesium Native be subset to only needed features for web?
+3. What's the actual extent of libcurl usage? (Determines Option A vs C for HTTP)
+4. Does Cesium Ion OAuth2 flow work in web context? (Currently may use localhost server)
+5. Are there any `system()` calls or file I/O that are show-stoppers?
+
+### Potential Show-Stoppers to Check Early
+
+- [ ] `NetworkUtils::SystemOpenURL` uses `system()` — not available on web
+- [ ] `LocalCacheManager` file I/O — Emscripten FS is IndexedDB-backed, may work but needs testing
+- [ ] `LocalAssetAccessor` `file://` URLs — won't work on web
+- [ ] Cesium Native dependencies (s2, draco, sqlite3) — unknown wasm compatibility
+- [ ] OAuth2 localhost callback — may not work in web context
+
+---
+
+## Progress Log
+
+### 2025-01 — Initial Research
+
+- [x] Created branch `vibe/web-export-support`
+- [x] Researched reference projects (FMOD-GODOT, godot-rust/gdext, kumikae-as3, godot-dlang)
+- [x] Gathered Godot 4.8 documentation on web export and compiling for web
+- [x] Created this living plan document
+- [ ] **Next:** Phase 0 feasibility spike — can Cesium Native be built to wasm?
+
+### Future Entries
+
+(Add entries here as work progresses)
+
+---
+
+## References
+
+### Reference Projects
+- [FMOD-GODOT Web Export Plan](https://github.com/luc4s/FMOD-GODOT/issues/1) — Most relevant C++ GDExtension web export
+- [FMOD-GODOT Web Export PR](https://github.com/luc4s/FMOD-GODOT/pull/2) — Implementation
+- [godot-rust/gdext WASM Knowledge Base](https://github.com/godot-rust/gdext/issues/438)
+- [godot-rust Book: Export to Web](https://godot-rust.github.io/book/toolchain/export-web.html)
+- [kumikae-as3 Web Support PR](https://github.com/AniCanon/kumikae-as3/pull/41)
+- [godot-dlang WEBEXPORT.md](https://github.com/godot-dlang/godot-dlang/blob/master/WEBEXPORT.md)
+
+### Godot Documentation
+- [Exporting for the Web (4.8)](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_web.html)
+- [Compiling for the Web (4.8)](https://docs.godotengine.org/en/stable/engine_details/development/compiling/compiling_for_web.html)
+
+### Emscripten
+- [Emscripten Documentation](https://emscripten.org/docs/getting_started/downloads.html)
+- [Emscripten SIDE_MODULE](https://emscripten.org/docs/compiling/Building-Projects.html#building-dynamic-linker)
