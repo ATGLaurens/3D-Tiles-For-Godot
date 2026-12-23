@@ -336,10 +336,43 @@ When a blocker is encountered, document it here with:
   - `CESIUM_DISABLE_CURL=ON`, `CESIUM_TESTS_ENABLED=OFF`, `CESIUM_USE_EZVCPKG=OFF`
   - Checked for existing wasm/emscripten triplets in vcpkg overlay — none found
 - **Impact:** All Cesium Native dependencies (zlib-ng, sqlite3, libwebp, etc.) cannot be resolved. Build cannot proceed past CMake configure.
+- **Status: ✅ WORKAROUND FOUND**
+  - Created custom triplet at `cesium_godot/native/extern/vcpkg/triplets/wasm32-emscripten.cmake`
+  - vcpkg bootstraps successfully and detects `em++` compiler
+  - `fmt` package builds successfully for wasm32-emscripten
+  - Remaining issues are package-specific (see below)
+
+**Custom triplet contents:**
+```cmake
+set(VCPKG_TARGET_ARCHITECTURE wasm32)
+set(VCPKG_CRT_LINKAGE dynamic)
+set(VCPKG_LIBRARY_LINKAGE static)
+set(VCPKG_CMAKE_SYSTEM_NAME Emscripten)
+set(VCPKG_CHAINLOAD_TOOLCHAIN_FILE "/path/to/Emscripten.cmake")
+```
+
+---
+
+#### Blocker 1a: pkg-config missing for vcpkg fixup
+
+- **What:** `fmt` build fails at `vcpkg_fixup_pkgconfig.cmake` — `Could not find pkg-config`
+- **Why:** vcpkg post-build step expects `pkg-config` binary
+- **Status: ✅ WORKAROUND FOUND**
+  - Created stub at `/workspace/bin/pkg-config` that exits 0
+  - `fmt` builds successfully after this fix
+
+---
+
+#### Blocker 1b: draco requires EMSCRIPTEN env var
+
+- **What:** `draco` build fails — `The EMSCRIPTEN environment variable must be set`
+- **Why:** Draco's CMake checks `$ENV{EMSCRIPTEN}` but vcpkg doesn't propagate the env var to the build subprocess
+- **Attempted:** Setting `EMSCRIPTEN` and `EM_CONFIG` env vars before cmake — not propagated through vcpkg
+- **Status: ❌ UNRESOLVED**
 - **Potential workarounds:**
-  - Create custom vcpkg triplet for `wasm32-emscripten` (significant effort)
-  - Manually build each dependency with Emscripten and bypass vcpkg
-  - Subset Cesium Native to only needed components with minimal dependencies
+  - Patch vcpkg draco portfile to skip the env var check
+  - Set env var via vcpkg triplet or overlay port
+  - Build draco manually outside vcpkg
 
 ---
 
