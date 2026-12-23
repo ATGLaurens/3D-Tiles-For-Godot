@@ -333,7 +333,14 @@ Handle `__EMSCRIPTEN__` conditionals inline as needed:
 - [x] Researched reference projects (FMOD-GODOT, godot-rust/gdext, kumikae-as3, godot-dlang)
 - [x] Gathered Godot 4.8 documentation on web export and compiling for web
 - [x] Created this living plan document
-- [ ] **Next:** Phase 0 feasibility spike — can Cesium Native be built to wasm?
+- [x] Created `AGENTS.md` with project context and recurring rules
+- [x] **Phase 0 Step 1:** Set up Emscripten 6.0.12 + scons in sandbox
+  - Cloned emsdk to `/workspace/emsdk`
+  - Installed Emscripten 6.0.12 (matches Godot 4.8 requirement)
+  - Created Python-based `xz` wrapper at `/workspace/bin/xz` (sandbox lacks xz-utils, no root)
+  - Installed scons via pip
+  - Verified: `emcc 6.0.12` and `scons` both working
+- [ ] **Next:** Phase 0 Step 2 — build minimal test side module to verify toolchain
 
 ### Future Entries
 
